@@ -145,3 +145,40 @@ real de anexos e estados precisa ser validada no piloto.
 Durante downloads ou instalacoes longas, o log registra a cada 60
 segundos que o processo continua ativo, incluindo tempo decorrido, nome
 do processo e PID.
+
+
+## Otimizacao corporativa do Windows
+
+A tarefa 44 roda nos perfis Manual e IntuneScheduled depois dos aplicativos.
+Nao roda no OOBE critico. Desativa DiagTrack, configura o limite Svchost fixo em 128 GiB (0x8000000; 134217728 KiB),
+independentemente da RAM instalada, e configura Widgets/Noticias e Interesses,
+publicidade, sugestoes e transparencia.
+Nao altera os demais servicos, aplicativos, paginacao ou compactacao de memoria.
+
+As preferencias sao aplicadas aos perfis existentes, inclusive offline, e
+ao NTUSER.DAT do perfil Default. Politicas de Cloud Content restritas a
+Enterprise/Education nao sao forcadas no Pro: preferencias internas sao
+best-effort. Politicas ja existentes sao preservadas; GPO/MDM podem
+reaplicar valores. RSoP de servicos e consultado quando disponivel.
+
+O backup permanece em HKLM\SOFTWARE\ImagemTI\WindowsOptimization\Backup,
+por SID ou escopo Machine/Default/Service. O primeiro valor alterado e
+preservado, inclusive quando nao existia. Valores de outro tipo nao sao
+sobrescritos. O rollback restaura somente valores com backup, preservando
+valores divergentes detectados depois da otimizacao; nao remove chaves
+inteiras. Perfis novos que herdaram o Default nao possuem historico
+individual anterior. Restaurar o Default afeta os proximos perfis.
+
+Para restaurar no proprio equipamento, em PowerShell administrativo nativo:
+
+    & .\40-Tarefas\44-Sistema-OtimizarWindows.ps1 -Restore
+
+Para executar o autoteste sem alterar registros ou servicos:
+
+    & .\40-Tarefas\44-Sistema-OtimizarWindows.ps1 -SelfTest
+
+A tarefa nao reinicia o computador. A alteracao Svchost necessita reinicio
+normal para produzir efeito; algumas preferencias necessitam novo login.
+A desativacao de DiagTrack pode reduzir dados de diagnostico e de ferramentas
+corporativas que dependem de telemetria. O agrupamento Svchost pode reduzir
+isolamento entre servicos, sem garantia de ganho relevante de desempenho.

@@ -20,6 +20,7 @@ $requiredFiles = @(
     '20-Configuracoes\Perfis\intunecritical.json',
     '20-Configuracoes\Perfis\intunescheduled.json',
     '40-Tarefas\10-Seguranca-InstalarAgentesEmpresa.ps1',
+    '40-Tarefas\44-Sistema-OtimizarWindows.ps1',
     '40-Tarefas\50-Aplicativos-InstalarBase.ps1',
     '50-Integracoes\Topdesk\Get_Topdesk.ps1',
     '50-Integracoes\Znuny\Znuny.Api.ps1',
