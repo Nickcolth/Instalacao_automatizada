@@ -24,6 +24,11 @@ $requiredFiles = @(
     '40-Tarefas\50-Aplicativos-InstalarBase.ps1',
     '50-Integracoes\Topdesk\Get_Topdesk.ps1',
     '50-Integracoes\Znuny\Znuny.Api.ps1',
+    '50-Integracoes\Recuperacao\Recuperacao.Cliente.ps1',
+    '50-Integracoes\Recuperacao\Recuperacao.Banco.ps1',
+    '50-Integracoes\Recuperacao\Iniciar-GravadorCentral.ps1',
+    '85-Ferramentas\Diagnosticos\Testar-Recuperacao.ps1',
+    '95-Documentacao\RECUPERACAO.md',
     '50-Integracoes\Atualizar-StatusLapsZnuny.ps1',
     '60-Segredos\Znuny-Producao.config.exemplo.json',
     '85-Ferramentas\Diagnosticos\Testar-ZnunyApiSimulada.ps1',
@@ -59,7 +64,7 @@ $examplePath = Join-Path $root '60-Segredos\Znuny-Producao.config.exemplo.json'
 if (Test-Path $examplePath) {
     try {
         $example = Get-Content -LiteralPath $examplePath -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($example.UserLogin -cne '' -or $example.Password -cne '') {
+        if ($example.UserLogin -cne '' -or $example.Password -cne '' -or $example.recoveryWriterUrl -cne '') {
             Add-ValidationError 'O exemplo Znuny deve ter login e senha vazios.'
         }
     } catch { Add-ValidationError 'Exemplo Znuny invalido.' }

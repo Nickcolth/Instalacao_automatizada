@@ -7,5 +7,6 @@
   "lapsFieldValue": "Gerenciado via LAPS",
   "createImageAccountAsBackupWhenLapsDetected": true,
   "networkBackupPath": "\\\\fileserver\\SDK\\Softwares\\Instalacao_automatizada\\logsenha",
-  "networkBackupTimeoutSeconds": 5
+  "networkBackupTimeoutSeconds": 5,
+  "recoveryWriterUrl": ""
 }

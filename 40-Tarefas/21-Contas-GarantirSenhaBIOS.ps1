@@ -4,6 +4,7 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
 . (Join-Path $Context.RepositoryRoot '50-Integracoes\Znuny\Znuny.Api.ps1')
+. (Join-Path $Context.RepositoryRoot '50-Integracoes\Recuperacao\Recuperacao.Cliente.ps1')
 
 function New-BiosPassword {
     $lower = 'abcdefghijkmnopqrstuvwxyz'
@@ -240,36 +241,8 @@ function Save-LocalBiosBackup {
 }
 
 function Save-NetworkBiosBackup {
-    param(
-        $Context,
-        $Config,
-        [string]$ComputerName,
-        [string]$Password
-    )
-
-    $logFolder = '\\fileserver\SDK\Softwares\Instalacao_automatizada\logsenha'
-
-    if (
-        $null -ne $Config -and
-        $Config.PSObject.Properties['networkBackupPath'] -and
-        -not [string]::IsNullOrWhiteSpace(
-            [string]$Config.networkBackupPath
-        )
-    ) {
-        $logFolder = [string]$Config.networkBackupPath
-    }
-
-    try {
-        if (-not (Test-Path -Path $logFolder)) {
-            Write-InstallerLog `
-                -Context $Context `
-                -Message "Pasta de backup da BIOS nao esta acessivel: $logFolder" `
-                -Level Warning
-            return
-        }
-
-        $logFile = Join-Path $logFolder "$ComputerName.txt"
-        $content = @"
+    param($Context, $Config, [string]$ComputerName, [string]$Password)
+    $content = @"
 ==============================
 Data e hora: $(Get-Date -Format 'dd/MM/yyyy HH:mm:ss')
 Computador: $ComputerName
@@ -277,27 +250,9 @@ Senha Admin da BIOS: $Password
 Origem: garantia-pos-validacao
 ==============================
 "@
-
-        $content |
-            Out-File `
-                -FilePath $logFile `
-                -Encoding UTF8 `
-                -Append `
-                -ErrorAction Stop
-
-        Write-InstallerLog `
-            -Context $Context `
-            -Message "Backup da nova senha da BIOS salvo em $logFile"
-    }
-    catch {
-        Write-InstallerLog `
-            -Context $Context `
-            -Message (
-                'Falha ao gravar backup de rede da senha da BIOS: ' +
-                'detalhes sensiveis omitidos'
-            ) `
-            -Level Warning
-    }
+    try {
+        $null = Send-RecoveryBackup -Context $Context -Config $Config -ComputerName $ComputerName -Content $content
+    } finally { $content = $null; $Password = $null }
 }
 
 function Send-BiosPasswordToZnuny {

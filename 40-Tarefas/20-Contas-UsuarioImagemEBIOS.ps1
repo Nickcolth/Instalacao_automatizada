@@ -4,6 +4,7 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
 . (Join-Path $Context.RepositoryRoot '50-Integracoes\Znuny\Znuny.Api.ps1')
+. (Join-Path $Context.RepositoryRoot '50-Integracoes\Recuperacao\Recuperacao.Cliente.ps1')
 
 function Test-ImagemEmSessao {
     param([string]$NomeConta)
@@ -237,43 +238,8 @@ function Get-ConfigInt {
 }
 
 function Write-NetworkBackup {
-    param(
-        $Context,
-        $Config,
-        [string]$Pc,
-        [string]$SenhaImagemParaRegistro,
-        [string]$SenhaBiosParaRegistro
-    )
-
-    $logFolder = Get-ConfigString -Config $Config -Name 'networkBackupPath' -Default '\\fileserver\SDK\Softwares\Instalacao_automatizada\logsenha'
-    if ([string]::IsNullOrWhiteSpace($logFolder) -or $logFolder -eq 'disabled') {
-        Write-InstallerLog -Context $Context -Message 'Backup de rede desabilitado pela configuracao.'
-        return
-    }
-
-    $networkTimeoutSeconds = Get-ConfigInt -Config $Config -Name 'networkBackupTimeoutSeconds' -Default 5
-
-    try {
-        $testJob = Start-Job -ScriptBlock { param($Path) Test-Path -Path $Path } -ArgumentList $logFolder
-        $finished = Wait-Job -Job $testJob -Timeout $networkTimeoutSeconds
-
-        if (-not $finished) {
-            Stop-Job -Job $testJob -Force -ErrorAction SilentlyContinue
-            Remove-Job -Job $testJob -Force -ErrorAction SilentlyContinue
-            Write-InstallerLog -Context $Context -Message "Caminho de rede nao respondeu em $networkTimeoutSeconds segundos. Backup ignorado: $logFolder" -Level Warning
-            return
-        }
-
-        $networkPathExists = Receive-Job -Job $testJob -ErrorAction SilentlyContinue
-        Remove-Job -Job $testJob -Force -ErrorAction SilentlyContinue
-
-        if (-not $networkPathExists) {
-            Write-InstallerLog -Context $Context -Message "A pasta de log de rede nao existe ou nao esta acessivel. Backup ignorado: $logFolder" -Level Warning
-            return
-        }
-
-        $logFile = Join-Path -Path $logFolder -ChildPath "$Pc.txt"
-        $logContent = @"
+    param($Context, $Config, [string]$Pc, [string]$SenhaImagemParaRegistro, [string]$SenhaBiosParaRegistro)
+    $logContent = @"
 ==============================
 Data e hora: $(Get-Date -Format 'dd/MM/yyyy HH:mm:ss')
 Computador: $Pc
@@ -281,11 +247,9 @@ Senha usuario imagem: $SenhaImagemParaRegistro
 Senha Admin da BIOS: $SenhaBiosParaRegistro
 ==============================
 "@
-        $logContent | Out-File -FilePath $logFile -Encoding UTF8 -Append -ErrorAction Stop
-        Write-InstallerLog -Context $Context -Message "Backup da senha criado em $logFile"
-    } catch {
-        Write-InstallerLog -Context $Context -Message "Erro ao gravar o log de rede. Backup ignorado: detalhes sensiveis omitidos" -Level Warning
-    }
+    try {
+        $null = Send-RecoveryBackup -Context $Context -Config $Config -ComputerName $Pc -Content $logContent
+    } finally { $logContent = $null; $SenhaImagemParaRegistro = $null; $SenhaBiosParaRegistro = $null }
 }
 
 $znunyConfig = Get-ZnunyConfig -Context $Context
@@ -504,7 +468,9 @@ try {
         Write-InstallerLog -Context $Context -Message 'Senha da BIOS nao sera enviada ao Znuny, pois a BIOS nao foi alterada pelo script.'
     }
 
-    Write-NetworkBackup -Context $Context -Config $znunyConfig -Pc $pc -SenhaImagemParaRegistro $senhaImagemParaRegistro -SenhaBiosParaRegistro $senhaBiosParaRegistro
+    if ($fields.Count -gt 0) {
+        Write-NetworkBackup -Context $Context -Config $znunyConfig -Pc $pc -SenhaImagemParaRegistro $senhaImagemParaRegistro -SenhaBiosParaRegistro $senhaBiosParaRegistro
+    }
 
     try {
         $null = Wait-Internet -Context $Context

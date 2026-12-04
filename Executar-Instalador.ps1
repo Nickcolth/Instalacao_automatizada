@@ -8,7 +8,10 @@ param(
 
     [int]$MaxInstallAttempts = 3,
 
-    [string]$PackageVersion = 'sem-versao'
+    [string]$PackageVersion = 'sem-versao',
+
+    # Somente chamador privado no mesmo processo. Nunca senha na linha de comando.
+    [Security.SecureString]$RecoveryMasterPassword
 )
 
 $ErrorActionPreference = 'Stop'
@@ -287,6 +290,10 @@ try {
 }
 
 try {
+if ($null -ne $RecoveryMasterPassword) {
+    $context | Add-Member -MemberType NoteProperty -Name RecoveryMasterPassword -Value ($RecoveryMasterPassword.Copy())
+    $RecoveryMasterPassword = $null
+}
 if ($Mode -eq 'Manual') {
     . (Join-Path $RepositoryRoot '50-Integracoes\Znuny\Znuny.Api.ps1')
     Write-InstallerLog -Context $context -Message 'Desbloqueie o SDK Crypto para continuar a preparacao manual.'
@@ -385,15 +392,25 @@ foreach ($taskName in $profileTasks) {
                 -Level Error
         }
     } finally {
-        if ($task -eq '21-Contas-GarantirSenhaBIOS' -and $context.Mode -eq 'Manual') {
-            $context.PSObject.Properties.Remove('ZnunyConfigCache')
+        if ($task -eq '21-Contas-GarantirSenhaBIOS') {
+            if ($context.Mode -eq 'Manual') { $context.PSObject.Properties.Remove('ZnunyConfigCache') }
+            $masterProperty = $context.PSObject.Properties['RecoveryMasterPassword']
+            if ($null -ne $masterProperty) {
+                if ($masterProperty.Value -is [Security.SecureString]) { $masterProperty.Value.Dispose() }
+                $context.PSObject.Properties.Remove('RecoveryMasterPassword')
+            }
+            $masterProperty = $null
         }
     }
 }
 } finally {
-    if ($context.Mode -eq 'Manual') {
-        $context.PSObject.Properties.Remove('ZnunyConfigCache')
+    if ($context.Mode -eq 'Manual') { $context.PSObject.Properties.Remove('ZnunyConfigCache') }
+    $masterProperty = $context.PSObject.Properties['RecoveryMasterPassword']
+    if ($null -ne $masterProperty) {
+        if ($masterProperty.Value -is [Security.SecureString]) { $masterProperty.Value.Dispose() }
+        $context.PSObject.Properties.Remove('RecoveryMasterPassword')
     }
+    $masterProperty = $null
 }
 
 $missingAplicativos = @(

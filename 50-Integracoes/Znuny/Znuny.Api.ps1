@@ -18,6 +18,8 @@ function Get-ZnunyConfig {
         $config = $null
         $property = $null
         $value = $null
+        $master = $null
+        $ownsMaster = $false
         $ErrorActionPreference = 'Stop'
         try {
             $local = Join-Path $Context.RepositoryRoot '60-Segredos'
@@ -30,10 +32,17 @@ function Get-ZnunyConfig {
             }
             if ($available) {
                 # Copia temporaria quando o SMB exige outra identidade.
-                $config = & (Join-Path $local 'Desproteger-Credenciais.ps1')
+                $reader = Join-Path $local 'Desproteger-Credenciais.ps1'
             } else {
-                $config = & '\\fileserver\SDK\Softwares\Instalacao_automatizada\Znuny\Desproteger-Credenciais.ps1'
+                $reader = '\\fileserver\SDK\Softwares\Instalacao_automatizada\Znuny\Desproteger-Credenciais.ps1'
             }
+            if (-not (Test-Path -LiteralPath $reader -PathType Leaf)) { throw 'Leitor indisponivel.' }
+            $master = Get-ZnunyProperty $Context 'RecoveryMasterPassword'
+            if ($master -isnot [Security.SecureString]) {
+                $master = Read-Host 'Senha mestra da integracao e do backup' -AsSecureString
+                $ownsMaster = $true
+            }
+            $config = & $reader -SenhaMestra $master -NaoInterativo
             if ($null -eq $config -or $config -is [Array] -or $config -is [string]) { throw 'Configuracao invalida.' }
             foreach ($required in @('Host','UserLogin','Password')) {
                 $property = $config.PSObject.Properties[$required]
@@ -50,6 +59,10 @@ function Get-ZnunyConfig {
                 throw 'URL fora da API de producao.'
             }
             $Context.ZnunyConfigCache = $config
+            if ($ownsMaster) {
+                $Context | Add-Member -MemberType NoteProperty -Name RecoveryMasterPassword -Value $master -Force
+                $ownsMaster = $false
+            }
             Write-InstallerLog -Context $Context -Message 'Configuracao Znuny desbloqueada pelo SDK Crypto.' -Level Success
             return $config
         } catch {
@@ -57,7 +70,8 @@ function Get-ZnunyConfig {
             Write-InstallerLog -Context $Context -Message 'Nao foi possivel desbloquear ou validar a configuracao Znuny. Nenhuma chamada sera realizada; confira acesso, senha e SDK Crypto.' -Level Warning
             return $null
         } finally {
-            $value = $null; $property = $null; $config = $null
+            if ($ownsMaster -and $null -ne $master) { $master.Dispose() }
+            $master = $null; $value = $null; $property = $null; $config = $null
         }
     }
 

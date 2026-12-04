@@ -7,3 +7,9 @@
 /60-Segredos/Znuny-Producao.config.enc.json
 /60-Segredos/Desproteger-Credenciais.ps1
 /60-Segredos/SDK.Crypto.psm1
+# Banco de recuperacao e biblioteca privada
+logsenha.db
+logsenha.db-*
+logsenha.db.writer.lock
+.logsenha-*.db.tmp
+e_sqlcipher.dll

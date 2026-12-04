@@ -41,7 +41,9 @@ Os tres arquivos privados ficam juntos em:
 
 O leitor e invocado no mesmo PowerShell 5.1, logo apos as validacoes
 iniciais do executor manual e antes das tarefas, e solicita a senha mestra
-mascarada. Retorna o objeto com Host, UserLogin e Password (strings
+mascarada no executor; o leitor recebe o mesmo SecureString por parametro,
+sem novo prompt, e a referencia e reutilizada no backup de recuperacao.
+Retorna o objeto com Host, UserLogin e Password (strings
 obrigatorias), mantendo os campos opcionais. As tarefas 19, 20 e 21
 compartilham uma unica leitura em memoria, inclusive em caso de falha;
 as referencias sao descartadas em finally. A falha impede chamadas

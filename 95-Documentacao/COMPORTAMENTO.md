@@ -137,8 +137,9 @@ conseguiu definir. Senhas ja existentes nao sao inventadas nem substituidas.
 A API recebe somente `SenhaUsuarioImagem` e/ou `SenhaBios`, com
 `ReplaceExistingData=0`, e o ativo e relido para confirmar a gravacao. A pesquisa
 exige um unico nome e classe exatos: nao existe fallback para o primeiro ativo.
-Falhas de registro sao avisadas sem publicar senhas nos logs, e os backups
-originais de senha continuam nos destinos existentes. Se a aplicacao local da
+Falhas de registro sao avisadas sem publicar senhas nos logs. Os backups
+locais permanecem nos destinos existentes. Os TXT do compartilhamento sao
+substituidos pelo gravador central SQLCipher; veja RECUPERACAO.md. Se a aplicacao local da
 senha do Imagem falhar, nao e registrada como senha valida no CMDB nem no
 backup. O GET posterior verifica anexos quando a API os retorna; a preservacao
 real de anexos e estados precisa ser validada no piloto.

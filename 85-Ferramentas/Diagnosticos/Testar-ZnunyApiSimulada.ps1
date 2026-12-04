@@ -148,7 +148,9 @@ try {
     Set-Content -LiteralPath (Join-Path $secretDir 'Znuny-Producao.config.enc.json') -Value 'envelope-ficticio' -Encoding UTF8
     Set-Content -LiteralPath (Join-Path $secretDir 'SDK.Crypto.psm1') -Value '# modulo ficticio' -Encoding UTF8
     @'
+param([Security.SecureString]$SenhaMestra,[switch]$NaoInterativo)
 $global:ZnunyMockReads++
+if (-not $NaoInterativo -or $null -eq $SenhaMestra) { throw 'Chave nao fornecida.' }
 if ($global:ZnunyMockMode -eq 'auth') { throw 'mock-secret-nao-real' }
 $testPassword = switch ($global:ZnunyMockMode) {
     'missing' { '' }
@@ -159,7 +161,14 @@ $testHost = if ($global:ZnunyMockMode -eq 'wrongHost') { 'https://example.invali
 [pscustomobject]@{Host=$testHost;UserLogin='mock-login-nao-real';Password=$testPassword;Class='Computador'}
 '@ | Set-Content -LiteralPath (Join-Path $secretDir 'Desproteger-Credenciais.ps1') -Encoding UTF8
     $initial = @(Get-ChildItem -LiteralPath $testRoot -Recurse -File | Sort-Object FullName | Get-FileHash | ForEach-Object { $_.Path + ':' + $_.Hash })
+    function Read-Host {
+        param([string]$Prompt,[switch]$AsSecureString)
+        if (-not $AsSecureString) { throw 'Prompt nao mascarado.' }
+        $script:mockMasterPrompts++
+        return (ConvertTo-SecureString 'mock-master-ficticia-123456' -AsPlainText -Force)
+    }
     foreach ($mode in @('normal','auth','missing','wrongType','wrongHost')) {
+        $script:mockMasterPrompts = 0
         $global:ZnunyMockMode = $mode
         $global:ZnunyMockReads = 0
         $testContext = [pscustomobject]@{RepositoryRoot=$testRoot;Mode='Manual'}
@@ -168,7 +177,7 @@ $testHost = if ($global:ZnunyMockMode -eq 'wrongHost') { 'https://example.invali
         try {
             $loaded = Get-ZnunyConfig -Context $testContext
             $again = Get-ZnunyConfig -Context $testContext
-            Assert-Test ($global:ZnunyMockReads -eq 1) "$mode leitura unica"
+            Assert-Test ($global:ZnunyMockReads -eq 1 -and $script:mockMasterPrompts -eq 1) "$mode leitura e prompt unicos"
             if ($mode -eq 'normal') {
                 Assert-Test ($null -ne $loaded -and $loaded.UserLogin -ceq $fakeLogin -and $loaded.Password -ceq $fakeSecret -and [object]::ReferenceEquals($loaded,$again)) 'objeto em memoria'
             } else {
@@ -178,6 +187,8 @@ $testHost = if ($global:ZnunyMockMode -eq 'wrongHost') { 'https://example.invali
             }
         } finally {
             $testContext.PSObject.Properties.Remove('ZnunyConfigCache')
+            $masterProp = $testContext.PSObject.Properties['RecoveryMasterPassword']
+            if ($null -ne $masterProp) { $masterProp.Value.Dispose(); $testContext.PSObject.Properties.Remove('RecoveryMasterPassword') }
             $loaded = $null; $again = $null
         }
     }
@@ -192,6 +203,7 @@ $testHost = if ($global:ZnunyMockMode -eq 'wrongHost') { 'https://example.invali
     Assert-Test ($null -ne $loaded -and $loaded.Password -ceq $fakeSecret -and $global:ZnunyMockReads -eq 0) 'Intune usa carregador original'
     $loaded = $null
 } finally {
+    Remove-Item Function:\Read-Host -ErrorAction SilentlyContinue
     Remove-Variable ZnunyMockMode,ZnunyMockReads -Scope Global -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $testRoot -Recurse -Force
 }
