@@ -313,6 +313,7 @@ try {
 }
 
 $profileTasks = @(Get-ProfileTaskList -Profile $profile)
+try {
 foreach ($taskName in $profileTasks) {
     $task = [string]$taskName
     try {
@@ -377,6 +378,15 @@ foreach ($taskName in $profileTasks) {
                 -Message $_.ScriptStackTrace `
                 -Level Error
         }
+    } finally {
+        if ($task -eq '21-Contas-GarantirSenhaBIOS' -and $context.Mode -eq 'Manual') {
+            $context.PSObject.Properties.Remove('ZnunyConfigCache')
+        }
+    }
+}
+} finally {
+    if ($context.Mode -eq 'Manual') {
+        $context.PSObject.Properties.Remove('ZnunyConfigCache')
     }
 }
 

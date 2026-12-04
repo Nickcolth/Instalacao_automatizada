@@ -140,6 +140,61 @@ try {
     '{invalido' | Set-Content -LiteralPath $temp -Encoding UTF8
     Assert-Test ($null -eq (Get-ZnunyConfig -Context $context -ConfigPath $temp)) 'JSON invalido'
 } finally { Remove-Item -LiteralPath $temp -Force }
+# Simula o leitor SDK Crypto apenas no modo Manual, sem acessar UNC ou API real.
+$testRoot = Join-Path ([IO.Path]::GetTempPath()) ('ZnunyCryptoTest-' + [guid]::NewGuid().ToString('N'))
+$secretDir = Join-Path $testRoot '60-Segredos'
+New-Item -Path $secretDir -ItemType Directory -Force | Out-Null
+try {
+    Set-Content -LiteralPath (Join-Path $secretDir 'Znuny-Producao.config.enc.json') -Value 'envelope-ficticio' -Encoding UTF8
+    Set-Content -LiteralPath (Join-Path $secretDir 'SDK.Crypto.psm1') -Value '# modulo ficticio' -Encoding UTF8
+    @'
+$global:ZnunyMockReads++
+if ($global:ZnunyMockMode -eq 'auth') { throw 'mock-secret-nao-real' }
+$testPassword = switch ($global:ZnunyMockMode) {
+    'missing' { '' }
+    'wrongType' { 123 }
+    default { 'mock-secret-nao-real' }
+}
+$testHost = if ($global:ZnunyMockMode -eq 'wrongHost') { 'https://example.invalid' } else { 'https://portal.atmis.com.br/znuny/nph-genericinterface.pl/Webservice/ativos' }
+[pscustomobject]@{Host=$testHost;UserLogin='mock-login-nao-real';Password=$testPassword;Class='Computador'}
+'@ | Set-Content -LiteralPath (Join-Path $secretDir 'Desproteger-Credenciais.ps1') -Encoding UTF8
+    $initial = @(Get-ChildItem -LiteralPath $testRoot -Recurse -File | Sort-Object FullName | Get-FileHash | ForEach-Object { $_.Path + ':' + $_.Hash })
+    foreach ($mode in @('normal','auth','missing','wrongType','wrongHost')) {
+        $global:ZnunyMockMode = $mode
+        $global:ZnunyMockReads = 0
+        $testContext = [pscustomobject]@{RepositoryRoot=$testRoot;Mode='Manual'}
+        Reset-Mock
+        $loaded = $null; $again = $null
+        try {
+            $loaded = Get-ZnunyConfig -Context $testContext
+            $again = Get-ZnunyConfig -Context $testContext
+            Assert-Test ($global:ZnunyMockReads -eq 1) "$mode leitura unica"
+            if ($mode -eq 'normal') {
+                Assert-Test ($null -ne $loaded -and $loaded.UserLogin -ceq $fakeLogin -and $loaded.Password -ceq $fakeSecret -and [object]::ReferenceEquals($loaded,$again)) 'objeto em memoria'
+            } else {
+                Assert-Test ($null -eq $loaded -and $null -eq $again) "$mode rejeitada"
+                $result = Send-ZnunyAssetFields -Context $testContext -Config $loaded -ComputerName 'NOTE-PILOTO' -Fields @{SenhaBios=$fakeValue}
+                Assert-Test (-not $result -and $script:calls.Count -eq 0) "$mode sem rede"
+            }
+        } finally {
+            $testContext.PSObject.Properties.Remove('ZnunyConfigCache')
+            $loaded = $null; $again = $null
+        }
+    }
+    $final = @(Get-ChildItem -LiteralPath $testRoot -Recurse -File | Sort-Object FullName | Get-FileHash | ForEach-Object { $_.Path + ':' + $_.Hash })
+    Assert-Test (($initial -join ',') -ceq ($final -join ',')) 'nenhum arquivo descriptografado ou alterado pelo carregador'
+    # Intune continua usando o carregador original, sem chamar o SDK.
+    $legacy = Join-Path $secretDir 'Znuny-Producao.config.json'
+    ConvertTo-Json -InputObject $config | Set-Content -LiteralPath $legacy -Encoding UTF8
+    $global:ZnunyMockReads = 0
+    $intuneContext = [pscustomobject]@{RepositoryRoot=$testRoot;Mode='IntuneScheduled'}
+    $loaded = Get-ZnunyConfig -Context $intuneContext
+    Assert-Test ($null -ne $loaded -and $loaded.Password -ceq $fakeSecret -and $global:ZnunyMockReads -eq 0) 'Intune usa carregador original'
+    $loaded = $null
+} finally {
+    Remove-Variable ZnunyMockMode,ZnunyMockReads -Scope Global -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $testRoot -Recurse -Force
+}
 $allLogs = $script:logs -join "`n"
 foreach ($secret in @($fakeSecret,$fakeLogin,$fakeValue,'mock-old-bios','mock-old-image')) {
     Assert-Test (-not $allLogs.Contains($secret)) 'logs sem segredos'

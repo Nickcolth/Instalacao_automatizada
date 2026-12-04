@@ -8,6 +8,19 @@ $configPath = Join-Path `
 
 $novoDestino = '\\fileserver\SDK\Softwares\Instalacao_automatizada\logsenha'
 
+if ($Context.Mode -eq 'Manual') {
+    . (Join-Path $Context.RepositoryRoot '50-Integracoes\Znuny\Znuny.Api.ps1')
+    $config = $null
+    try {
+        $config = Get-ZnunyConfig -Context $Context
+        if ($null -ne $config) {
+            $config | Add-Member -MemberType NoteProperty -Name networkBackupPath -Value $novoDestino -Force
+            Write-InstallerLog -Context $Context -Message 'Destino do log de senha configurado em memoria.' -Level Success
+        }
+    } finally { $config = $null }
+    return
+}
+
 if (-not (Test-Path $configPath)) {
     Write-InstallerLog `
         -Context $Context `

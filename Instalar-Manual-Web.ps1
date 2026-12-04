@@ -169,13 +169,8 @@ function Baixar-Arquivo {
 function Obter-RaizCompartilhamento {
     param([string]$Caminho)
 
-    if ([string]::IsNullOrWhiteSpace($Caminho)) { return $null }
-    if ($Caminho -notmatch '^\\\\') { return $null }
-
-    $partes = $Caminho.TrimStart('\\') -split '\\'
-    if ($partes.Count -lt 2) { return $null }
-
-    return "\\$($partes[0])\$($partes[1])"
+    if ($Caminho -match '^(\\\\[^\\]+\\[^\\]+)(?:\\|$)') { return $Matches[1] }
+    return $null
 }
 
 function Obter-CaminhoCompletoSeguro {
@@ -235,16 +230,15 @@ function Copiar-ConteudoSeguro {
         return $true
     }
 
-    $itens = Get-ChildItem -LiteralPath $Origem -Force -ErrorAction SilentlyContinue
-    foreach ($item in $itens) {
-        $destinoItem = Join-Path $Destino $item.Name
-
-        if (Testar-MesmoCaminho -CaminhoA $item.FullName -CaminhoB $destinoItem) {
-            Escrever-Console "Ignorando item de segredo porque origem e destino sao iguais: $($item.Name)" 'INFO'
-            continue
+    # Nunca copiar configuracoes em texto puro ou outros segredos.
+    $names = @('Desproteger-Credenciais.ps1','SDK.Crypto.psm1','Znuny-Producao.config.enc.json')
+    foreach ($name in $names) {
+        if (-not (Test-Path -LiteralPath (Join-Path $Origem $name) -PathType Leaf -ErrorAction Stop)) {
+            throw 'SDK Crypto incompleto.'
         }
-
-        Copy-Item -LiteralPath $item.FullName -Destination $destinoItem -Recurse -Force -ErrorAction Stop
+    }
+    foreach ($name in $names) {
+        Copy-Item -LiteralPath (Join-Path $Origem $name) -Destination (Join-Path $Destino $name) -Force -ErrorAction Stop
     }
 
     return $true
@@ -259,29 +253,17 @@ function Copiar-Segredos {
 
     New-Item -Path $Destino -ItemType Directory -Force | Out-Null
 
-    $origensLocais = @(
-        "$PSScriptRoot\Segredos",
-        "$PSScriptRoot\60-Segredos",
-        "$env:ProgramData\ImagemTI\Instalador\Segredos"
-    ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
-
-    foreach ($caminho in $origensLocais) {
-        if (Test-Path -LiteralPath $caminho) {
-            $arquivosSeguros = @(
-                Get-ChildItem -LiteralPath $caminho -Recurse -File -ErrorAction SilentlyContinue
-            )
-            if ($arquivosSeguros.Count -gt 0 -and (Test-Path -LiteralPath (Join-Path $caminho 'Znuny-Producao.config.json') -PathType Leaf)) {
-                Escrever-Console "Copiando arquivos de segredo de: $caminho" 'INFO'
-                Copiar-ConteudoSeguro -Origem $caminho -Destino $Destino | Out-Null
-                return $true
-            }
-        }
-    }
-
     if (-not [string]::IsNullOrWhiteSpace($Origem)) {
         try {
-            if (Test-Path -LiteralPath (Join-Path $Origem 'Znuny-Producao.config.json') -PathType Leaf -ErrorAction Stop) {
-                Escrever-Console "Copiando arquivos de segredo de: $Origem" 'INFO'
+            if (Test-Path -LiteralPath (Join-Path $Origem 'Znuny-Producao.config.enc.json') -PathType Leaf -ErrorAction Stop) {
+                if ($Origem.TrimEnd([char]92) -ieq '\\fileserver\SDK\Softwares\Instalacao_automatizada\Znuny') {
+                    foreach ($name in @('Desproteger-Credenciais.ps1','SDK.Crypto.psm1')) {
+                        if (-not (Test-Path -LiteralPath (Join-Path $Origem $name) -PathType Leaf -ErrorAction Stop)) { throw 'SDK Crypto incompleto.' }
+                    }
+                    Escrever-Console 'SDK Crypto acessivel diretamente pelo fileserver.' 'INFO'
+                    return $true
+                }
+                Escrever-Console 'Preparando copia temporaria do SDK Crypto.' 'INFO'
                 Copiar-ConteudoSeguro -Origem $Origem -Destino $Destino | Out-Null
                 return $true
             }
@@ -317,7 +299,7 @@ function Copiar-Segredos {
                     -Scope Script `
                     -ErrorAction Stop | Out-Null
 
-                $origemRelativa = $Origem.Substring($raizCompartilhamento.Length).TrimStart('\\')
+                $origemRelativa = $Origem.Substring($raizCompartilhamento.Length).TrimStart([char]92)
                 $origemMapeada = if ([string]::IsNullOrWhiteSpace($origemRelativa)) {
                     "${nomeDrive}:\"
                 } else {
@@ -329,15 +311,7 @@ function Copiar-Segredos {
                     return $false
                 }
 
-                $arquivosSeguros = @(
-                    Get-ChildItem -LiteralPath $origemMapeada -Recurse -File -ErrorAction SilentlyContinue
-                )
-                if ($arquivosSeguros.Count -eq 0 -or -not (Test-Path -LiteralPath (Join-Path $origemMapeada 'Znuny-Producao.config.json') -PathType Leaf)) {
-                    Escrever-Console "Pasta acessivel, mas o JSON privado do Znuny nao foi encontrado: $Origem" 'AVISO'
-                    return $false
-                }
-
-                Escrever-Console "Copiando arquivos de segredo do fileserver usando credencial informada." 'INFO'
+                Escrever-Console "Copiando somente o SDK Crypto e o JSON criptografado usando a credencial de rede." 'INFO'
                 Copiar-ConteudoSeguro -Origem $origemMapeada -Destino $Destino | Out-Null
                 return $true
             }
@@ -367,7 +341,7 @@ $runId = Get-Date -Format 'yyyyMMdd-HHmmss'
 $raizExecucao = Join-Path $DiretorioTrabalho "Manual-Web-$runId"
 $caminhoZip = Join-Path $raizExecucao 'repositorio.zip'
 $caminhoExtracao = Join-Path $raizExecucao 'codigo'
-$caminhoSegredosLocal = Join-Path $DiretorioTrabalho 'Segredos'
+$caminhoSegredosLocal = Join-Path $raizExecucao 'Segredos'
 
 New-Item -Path $raizExecucao, $caminhoExtracao, $caminhoSegredosLocal -ItemType Directory -Force | Out-Null
 
@@ -399,9 +373,8 @@ try {
     }
 
     $segredosDestinoRepositorio = Join-Path $repoExtraido.FullName '60-Segredos'
-    if (Test-Path $caminhoSegredosLocal) {
-        New-Item -Path $segredosDestinoRepositorio -ItemType Directory -Force | Out-Null
-        Copy-Item -Path (Join-Path $caminhoSegredosLocal '*') -Destination $segredosDestinoRepositorio -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath (Join-Path $caminhoSegredosLocal 'Znuny-Producao.config.enc.json') -PathType Leaf) {
+        Copiar-ConteudoSeguro -Origem $caminhoSegredosLocal -Destino $segredosDestinoRepositorio | Out-Null
     }
 
     Escrever-Console 'Validando sintaxe dos scripts baixados...' 'INFO'

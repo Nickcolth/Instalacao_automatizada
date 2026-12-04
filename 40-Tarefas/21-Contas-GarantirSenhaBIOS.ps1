@@ -316,10 +316,13 @@ function Save-BiosPassword {
     param($Context, [string]$Password)
 
     $computerName = [string]$env:COMPUTERNAME
-    $config = Get-ZnunyConfig -Context $Context
-    Save-LocalBiosBackup -Context $Context -ComputerName $computerName -Password $Password
-    Save-NetworkBiosBackup -Context $Context -Config $config -ComputerName $computerName -Password $Password
-    return (Send-BiosPasswordToZnuny -Context $Context -Config $config -ComputerName $computerName -Password $Password)
+    $config = $null
+    try {
+        $config = Get-ZnunyConfig -Context $Context
+        Save-LocalBiosBackup -Context $Context -ComputerName $computerName -Password $Password
+        Save-NetworkBiosBackup -Context $Context -Config $config -ComputerName $computerName -Password $Password
+        return (Send-BiosPasswordToZnuny -Context $Context -Config $config -ComputerName $computerName -Password $Password)
+    } finally { $config = $null }
 }
 
 $computerSystem = Get-CimInstance `

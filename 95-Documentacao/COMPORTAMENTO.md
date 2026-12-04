@@ -124,8 +124,10 @@ c65b3b41ed4202a1aef3f7876bb522b8b955df80f6bb09fed4a2cbe745767793
 
 ## Senhas e status no Znuny
 
-As tarefas 20 e 21 usam `50-Integracoes\Znuny\Znuny.Api.ps1` e leem o JSON
-privado do fileserver, ou sua copia em `60-Segredos\Znuny-Producao.config.json`.
+As tarefas 19, 20 e 21 usam `50-Integracoes\Znuny\Znuny.Api.ps1`.
+No modo manual, o SDK Crypto desbloqueia o JSON criptografado uma unica vez,
+em memoria, sem fallback para texto puro. No Intune, o carregamento do JSON
+privado continua inalterado. Consulte SEGREDOS.md.
 O modo Intune da tarefa 20 registra `Gerenciado via LAPS`, sem criar/alterar
 usuario local ou BIOS. A tarefa 21 so registra a senha da BIOS que ela propria
 conseguiu definir. Senhas ja existentes nao sao inventadas nem substituidas.

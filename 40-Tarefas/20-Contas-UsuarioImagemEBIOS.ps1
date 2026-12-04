@@ -522,5 +522,6 @@ finally {
     $password = $null
     $senhaImagemParaRegistro = $null
     $securePass = $null
+    $znunyConfig = $null
     [System.GC]::Collect()
 }

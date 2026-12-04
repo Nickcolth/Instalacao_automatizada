@@ -39,6 +39,9 @@ foreach ($relativePath in $requiredFiles) {
 foreach ($privatePath in @(
     '60-Segredos\topdesk-config.json',
     '60-Segredos\Znuny-Producao.config.json',
+    '60-Segredos\Znuny-Producao.config.enc.json',
+    '60-Segredos\Desproteger-Credenciais.ps1',
+    '60-Segredos\SDK.Crypto.psm1',
     '60-Segredos\inventory-config.json'
 )) {
     if (Test-Path (Join-Path $root $privatePath)) {

@@ -30,13 +30,36 @@ Use `Host`, `UserLogin` e `Password`. O JSON de tres campos ja usado na consulta
 continua compativel. As outras opcoes do exemplo sao opcionais. Nao envie o JSON
 preenchido para o GitHub: publique somente o exemplo com login e senha vazios.
 
-O carregador usa a copia privada em `60-Segredos`, quando disponivel no pacote,
-ou le diretamente a fonte no fileserver com as permissoes da sessao atual. Nao
-ha solicitacao interativa de senha de API. No instalador manual, se a identidade
-atual nao conseguir acessar o compartilhamento, a credencial de rede pode ser
-solicitada para copiar os segredos. Esse fluxo nao e usado pelo Intune.
-No Intune, a identidade que executa a tarefa tambem precisa conseguir ler esse
-arquivo, ou receber a copia pelo empacotamento privado ja existente.
+## Modo manual: SDK Crypto
+
+Os tres arquivos privados ficam juntos em:
+
+    \\fileserver\SDK\Softwares\Instalacao_automatizada\Znuny\
+        Desproteger-Credenciais.ps1
+        SDK.Crypto.psm1
+        Znuny-Producao.config.enc.json
+
+O leitor e invocado no mesmo PowerShell 5.1 e solicita a senha mestra
+mascarada. Retorna o objeto com Host, UserLogin e Password (strings
+obrigatorias), mantendo os campos opcionais. As tarefas 19, 20 e 21
+compartilham uma unica leitura em memoria, inclusive em caso de falha;
+as referencias sao descartadas em finally. A falha impede chamadas
+ao Znuny, mas nao bloqueia o restante da preparacao e os backups locais.
+
+Quando o SMB exige outra identidade, a credencial de rede continua sendo
+solicitada e somente os tres arquivos do SDK sao copiados para a pasta
+temporaria desta execucao. O JSON descriptografado e a senha mestra nao
+sao gravados. Nao ha fallback manual para o JSON antigo em texto puro.
+Restrinja a escrita no compartilhamento: o leitor e executado como
+administrador. Os arquivos historicos nao sao apagados automaticamente.
+
+## Intune
+
+O fluxo automatico permanece como antes. O carregador usa a copia privada
+em 60-Segredos, quando disponivel, ou o JSON original no fileserver.
+Nenhum prompt de senha mestra, nenhum SDK Crypto obrigatorio, nenhuma
+alteracao no pacote atual. Preserve o arquivo JSON privado utilizado
+pelo Intune ate que uma migracao especifica seja aprovada.
 
 O envio de inventario ao n8n pelo agente legado permanece separado. O nome
 `Get_Topdesk.ps1` e seu hash nao sao alterados por esta migracao de senhas.

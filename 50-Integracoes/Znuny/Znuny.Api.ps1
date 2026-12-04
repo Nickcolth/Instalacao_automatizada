@@ -10,6 +10,57 @@ function Get-ZnunyProperty {
 function Get-ZnunyConfig {
     param($Context, [string]$ConfigPath)
 
+    if ((Get-ZnunyProperty $Context 'Mode') -eq 'Manual') {
+        # Cache por execucao, inclusive se o desbloqueio falhar.
+        $cached = $Context.PSObject.Properties['ZnunyConfigCache']
+        if ($null -ne $cached) { return $cached.Value }
+        $Context | Add-Member -MemberType NoteProperty -Name ZnunyConfigCache -Value $null
+        $config = $null
+        $property = $null
+        $value = $null
+        $ErrorActionPreference = 'Stop'
+        try {
+            $local = Join-Path $Context.RepositoryRoot '60-Segredos'
+            $available = $true
+            foreach ($name in @('Desproteger-Credenciais.ps1','SDK.Crypto.psm1','Znuny-Producao.config.enc.json')) {
+                if (-not (Test-Path -LiteralPath (Join-Path $local $name) -PathType Leaf -ErrorAction SilentlyContinue)) {
+                    $available = $false
+                    break
+                }
+            }
+            if ($available) {
+                # Copia temporaria quando o SMB exige outra identidade.
+                $config = & (Join-Path $local 'Desproteger-Credenciais.ps1')
+            } else {
+                $config = & '\\fileserver\SDK\Softwares\Instalacao_automatizada\Znuny\Desproteger-Credenciais.ps1'
+            }
+            if ($null -eq $config -or $config -is [Array] -or $config -is [string]) { throw 'Configuracao invalida.' }
+            foreach ($required in @('Host','UserLogin','Password')) {
+                $property = $config.PSObject.Properties[$required]
+                if ($null -eq $property) { throw 'Configuracao incompleta.' }
+                $value = $property.Value
+                if ($value -isnot [string] -or [string]::IsNullOrWhiteSpace($value)) { throw 'Configuracao incompleta.' }
+            }
+            $baseUrl = $config.Host.Trim().TrimEnd('/')
+            $uri = $null
+            if (-not [Uri]::TryCreate($baseUrl, [UriKind]::Absolute, [ref]$uri) -or
+                $uri.Scheme -ne 'https' -or $uri.Host -ne 'portal.atmis.com.br' -or
+                -not $uri.IsDefaultPort -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or
+                $uri.AbsolutePath -cne '/znuny/nph-genericinterface.pl/Webservice/ativos') {
+                throw 'URL fora da API de producao.'
+            }
+            $Context.ZnunyConfigCache = $config
+            Write-InstallerLog -Context $Context -Message 'Configuracao Znuny desbloqueada pelo SDK Crypto.' -Level Success
+            return $config
+        } catch {
+            $Context.ZnunyConfigCache = $null
+            Write-InstallerLog -Context $Context -Message 'Nao foi possivel desbloquear ou validar a configuracao Znuny. Nenhuma chamada sera realizada; confira acesso, senha e SDK Crypto.' -Level Warning
+            return $null
+        } finally {
+            $value = $null; $property = $null; $config = $null
+        }
+    }
+
     # GitHub guarda apenas o exemplo. Sem senha embutida ou prompt de API.
     $paths = @()
     if (-not [string]::IsNullOrWhiteSpace($ConfigPath)) {
