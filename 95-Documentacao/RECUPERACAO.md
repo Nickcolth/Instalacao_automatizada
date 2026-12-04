@@ -13,6 +13,30 @@ registros migrados. Duas tentativas HTTP da mesma operacao usam o mesmo
 envelope, ID, timestamp e BLOB. Nao existe fila persistente de reenvio entre
 execucoes: em caso de falha definitiva, confira o backup local e o Znuny.
 
+## Compatibilidade com os arquivos ja implantados
+
+O ImportadorLogSenha.cs existente usa sqlite3_key com a senha em UTF-8,
+sqlite3_open_v2 e a tabela registros (arquivo TEXT PRIMARY KEY,
+alterado_utc TEXT NOT NULL, conteudo BLOB NOT NULL). O gravador segue
+o mesmo contrato, sem migracao de esquema, sem mudar parametros de cipher
+e sem recriar o historico. O leitor consulta o nome arquivo por trecho
+e interpreta o BLOB como texto com deteccao de BOM; os novos registros
+PC-GUID.txt mantem esse formato. A extensao .txt e apenas um identificador
+no banco, nao um arquivo de rede.
+
+A DLL fornecida foi inspecionada estaticamente: PE x64 com os exports
+necessarios, inclusive sqlite3_key, sqlite3_busy_timeout e as operacoes
+de prepared statement. O arquivo logsenha.db fornecido tem 229376 bytes
+e nao tem o cabecalho SQLite em claro. Isso nao comprova a chave,
+integridade ou abertura real. Nenhum dos arquivos privados enviados
+deve entrar no repositorio publico. Preserve Ler-LogSenha.ps1,
+ImportadorLogSenha.cs, e_sqlcipher.dll e logsenha.db na pasta de consulta.
+
+Se o proprio fileserver for Windows e puder hospedar o gravador, use
+uma pasta local de disco fixo separada da pasta de consulta. Caso
+contrario, use outra maquina Windows autorizada. A copia UNC continua
+somente leitura para os operadores.
+
 ## Implantacao do gravador (obrigatoria antes de liberar a main)
 
 1. Escolha UMA maquina Windows para escrita. Instale o e_sqlcipher.dll x64
@@ -92,6 +116,16 @@ Em um processo PowerShell 5.1 x64 de laboratorio, com DLL e modulo privados
 de teste (nao usa a senha real nem a rede):
 
     & .\85-Ferramentas\Diagnosticos\Testar-Recuperacao.ps1 -DllPath C:\Teste\e_sqlcipher.dll -SdkModulePath C:\Teste\SDK.Crypto.psm1
+
+Para incluir o leitor original no teste, mantenha Ler-LogSenha.ps1 e
+ImportadorLogSenha.cs juntos em uma pasta de laboratorio e acrescente:
+
+    -ReaderPath C:\Teste\Ler-LogSenha.ps1
+
+O teste fornece explicitamente o banco ficticio, a DLL e a senha ficticia
+ao leitor. Confere a busca de duas geracoes do mesmo equipamento, o
+historico, a decodificacao do BLOB e a rejeicao de senha incorreta, sem
+usar ou alterar o banco real. Execute em processo novo.
 
 Cenarios: historico, chave errada, colisao, retry apos commit, nova geracao,
 bytes UTF-8, copia criptografada, ausencia de TXT, Intune sem chave e logs

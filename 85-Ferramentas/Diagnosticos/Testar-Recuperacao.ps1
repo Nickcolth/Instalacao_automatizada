@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$DllPath,
-    [Parameter(Mandatory)][string]$SdkModulePath
+    [Parameter(Mandatory)][string]$SdkModulePath,
+    [string]$ReaderPath
 )
 # Windows PowerShell 5.1 x64, processo separado. Somente dados ficticios.
 Set-StrictMode -Version 2.0
@@ -68,6 +69,24 @@ try {
     Assert-Test (Send-RecoveryBackup -Context $ctx -Config $cfg -ComputerName 'NOTE-FICTICIO' -Content $fakeContent) 'nova geracao confirmada'
     Assert-Test ([ImagemTI.RecoveryDatabase]::CountTestRecords($db,$master) -eq 3) 'cada nova geracao tem ID proprio'
     Assert-Test ([ImagemTI.RecoveryDatabase]::CountTestRecords($snapshot,$master) -eq 3) 'copia de consulta consistente'
+    if ($ReaderPath) {
+        # Usar o leitor original do fileserver, apontado APENAS para a fixture.
+        # -Listar evita imprimir conteudo e nao solicita entrada.
+        $reader = (Get-Item -LiteralPath $ReaderPath -ErrorAction Stop).FullName
+        $names = @(& $reader -Banco $snapshot -Biblioteca $DllPath -SenhaMestra $master -Equipamento 'NOTE-FICTICIO' -Listar)
+        Assert-Test ($names.Count -eq 2 -and $names[0] -cne $names[1]) 'leitor original encontra as duas novas geracoes'
+        $historic = @(& $reader -Banco $snapshot -Biblioteca $DllPath -SenhaMestra $master -Equipamento 'NOTE-ANTIGO' -Listar)
+        Assert-Test ($historic.Count -eq 1 -and $historic[0] -ceq 'NOTE-ANTIGO.txt') 'leitor original encontra historico'
+        foreach ($name in $names) {
+            $readContent = @([ImportadorLogSenha]::Consultar($snapshot,$master,$name,$true))
+            Assert-Test ($readContent.Count -eq 1 -and $readContent[0] -ceq ($fakeContent + [Environment]::NewLine)) 'leitor original decodifica os mesmos bytes'
+            $readContent = $null
+        }
+        $rejectedByReader = $false
+        try { $null = & $reader -Banco $snapshot -Biblioteca $DllPath -SenhaMestra $wrong -Listar } catch { $rejectedByReader = $true }
+        Assert-Test $rejectedByReader 'leitor original rejeita senha incorreta'
+        Write-Host 'OK: leitor original compativel com historico e novas geracoes.'
+    }
     $rejected=$false
     try { [ImagemTI.RecoveryDatabase]::Validate($snapshot,$wrong) } catch { $rejected=$true }
     Assert-Test $rejected 'snapshot continua criptografado'
