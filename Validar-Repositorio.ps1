@@ -27,6 +27,7 @@ $requiredFiles = @(
     '50-Integracoes\Recuperacao\Recuperacao.Cliente.ps1',
     '50-Integracoes\Recuperacao\Recuperacao.Banco.ps1',
     '50-Integracoes\Recuperacao\Iniciar-GravadorCentral.ps1',
+    '50-Integracoes\Recuperacao\Importar-Pendentes.ps1',
     '85-Ferramentas\Diagnosticos\Testar-Recuperacao.ps1',
     '95-Documentacao\RECUPERACAO.md',
     '50-Integracoes\Atualizar-StatusLapsZnuny.ps1',

@@ -60,8 +60,9 @@ administrador. Os arquivos historicos nao sao apagados automaticamente.
 
 O fluxo automatico permanece como antes. O carregador usa a copia privada
 em 60-Segredos, quando disponivel, ou o JSON original no fileserver.
-Nenhum prompt de senha mestra, nenhum SDK Crypto obrigatorio, nenhuma
-alteracao no pacote atual. Preserve o arquivo JSON privado utilizado
+Nenhum prompt de senha mestra. O Znuny automatico permanece inalterado;
+o backup criptografado depende de uma chave SecureString fornecida por
+chamador privado. Sem ela, o backup de rede fica pendente, nunca TXT. Preserve o arquivo JSON privado utilizado
 pelo Intune ate que uma migracao especifica seja aprovada.
 
 O envio de inventario ao n8n pelo agente legado permanece separado. O nome

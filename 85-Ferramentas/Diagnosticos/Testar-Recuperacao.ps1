@@ -19,7 +19,6 @@ $wrong = ConvertTo-SecureString 'fixture-wrong-1234567890' -AsPlainText -Force
 $db = Join-Path $fixture 'active.db'
 $snapshot = Join-Path $fixture 'snapshot.db'
 $script:logs = @()
-$script:requests = @()
 function Write-InstallerLog {
     param($Context,[string]$Message,[string]$Level)
     $script:logs += $Message
@@ -28,25 +27,23 @@ function Assert-Test {
     param([bool]$Condition,[string]$Label)
     if (-not $Condition) { throw "Teste falhou: $Label" }
 }
-function Invoke-RestMethod {
-    [CmdletBinding()]
-    param($Uri,[string]$Method,[switch]$UseDefaultCredentials,[int]$MaximumRedirection,[int]$TimeoutSec,[string]$ContentType,[string]$Body)
-    Assert-Test ($Uri.AbsoluteUri -ceq 'https://recuperacao.example.invalid/recovery/' -and $Method -eq 'Post' -and $UseDefaultCredentials -and $MaximumRedirection -eq 0) 'transporte autenticado sem redirect'
-    $script:requests += $Body
-    Assert-Test (-not $Body.Contains('senha-ficticia')) 'corpo nao contem senha em claro'
-    $json = Unprotect-SDKText -Envelope ($Body | ConvertFrom-Json) -Password $master
+$queue = Join-Path $fixture 'pendentes'
+function Import-TestEnvelope {
+    param($File)
+    $body = [IO.File]::ReadAllText($File.FullName)
+    Assert-Test (-not $body.Contains('senha-ficticia')) 'envelope nao contem senha em claro'
+    $json = Unprotect-SDKText -Envelope ($body | ConvertFrom-Json) -Password $master
     $record = ConvertFrom-Json -InputObject $json
     $bytes = [Convert]::FromBase64String($record.conteudo)
     try {
         Assert-Test ($record.arquivo -match '^NOTE-FICTICIO-[0-9a-f]{32}\.txt$' -and $record.alterado_utc.EndsWith('Z')) 'identificador e UTC'
+        Assert-Test ($File.Name -ceq ($record.arquivo + '.enc.json')) 'identificador no envelope'
         $expected = [byte[]]([Text.Encoding]::UTF8.GetPreamble() + [Text.Encoding]::UTF8.GetBytes($fakeContent + [Environment]::NewLine))
         Assert-Test ([Convert]::ToBase64String($bytes) -ceq [Convert]::ToBase64String($expected)) 'bytes equivalentes ao TXT UTF8 5.1'
         [ImagemTI.RecoveryDatabase]::Write($db,$master,$record.arquivo,$record.alterado_utc,$bytes)
-        Publish-RecoverySnapshot -DatabasePath $db -SnapshotPath $snapshot
-        if ($script:requests.Count -eq 1) { throw 'Timeout ficticio apos commit.' }
-        return [pscustomobject]@{ok=$true;arquivo=$record.arquivo}
     } finally { [Array]::Clear($bytes,0,$bytes.Length); $json=$null; $record=$null }
 }
+
 try {
     [ImagemTI.RecoveryDatabase]::CreateTestDatabase($db,$master)
     $oldBytes = [Text.Encoding]::UTF8.GetBytes('historico-ficticio')
@@ -61,13 +58,20 @@ try {
     try { [ImagemTI.RecoveryDatabase]::Write($db,$master,'NOTE-ANTIGO.txt',$utc,[byte[]]@(1,2,3)) } catch { $rejected=$true }
     Assert-Test ($rejected -and [ImagemTI.RecoveryDatabase]::CountTestRecords($db,$master) -eq 1) 'colisao nao substitui historico'
     $fakeContent = 'Computador: NOTE-FICTICIO' + [Environment]::NewLine + 'Senha Admin da BIOS: senha-ficticia'
-    $cfg = [pscustomobject]@{recoveryWriterUrl='https://recuperacao.example.invalid/recovery/'}
+    $cfg = $null
     $ctx = [pscustomobject]@{RepositoryRoot=$fixture;Mode='Manual';RecoveryMasterPassword=$master}
-    Assert-Test (Send-RecoveryBackup -Context $ctx -Config $cfg -ComputerName 'NOTE-FICTICIO' -Content $fakeContent) 'gravacao confirmada'
-    Assert-Test ($script:requests.Count -eq 2 -and $script:requests[0] -ceq $script:requests[1]) 'retry reutiliza envelope'
-    Assert-Test ([ImagemTI.RecoveryDatabase]::CountTestRecords($db,$master) -eq 2) 'sem duplicidade'
-    Assert-Test (Send-RecoveryBackup -Context $ctx -Config $cfg -ComputerName 'NOTE-FICTICIO' -Content $fakeContent) 'nova geracao confirmada'
+    Assert-Test (Send-RecoveryBackup -Context $ctx -Config $cfg -ComputerName 'NOTE-FICTICIO' -Content $fakeContent -QueuePath $queue) 'envelope salvo'
+    $files = @(Get-ChildItem -LiteralPath $queue -File -Filter '*.enc.json')
+    Assert-Test ($files.Count -eq 1) 'um envelope por geracao'
+    Import-TestEnvelope $files[0]
+    Import-TestEnvelope $files[0]
+    Assert-Test ([ImagemTI.RecoveryDatabase]::CountTestRecords($db,$master) -eq 2) 'reimportacao idempotente'
+    Assert-Test (Send-RecoveryBackup -Context $ctx -Config $cfg -ComputerName 'NOTE-FICTICIO' -Content $fakeContent -QueuePath $queue) 'nova geracao confirmada'
+    $files = @(Get-ChildItem -LiteralPath $queue -File -Filter '*.enc.json')
+    Assert-Test ($files.Count -eq 2) 'dois envelopes distintos'
+    foreach ($file in $files) { Import-TestEnvelope $file }
     Assert-Test ([ImagemTI.RecoveryDatabase]::CountTestRecords($db,$master) -eq 3) 'cada nova geracao tem ID proprio'
+    Publish-RecoverySnapshot -DatabasePath $db -SnapshotPath $snapshot
     Assert-Test ([ImagemTI.RecoveryDatabase]::CountTestRecords($snapshot,$master) -eq 3) 'copia de consulta consistente'
     if ($ReaderPath) {
         # Usar o leitor original do fileserver, apontado APENAS para a fixture.
@@ -90,10 +94,10 @@ try {
     $rejected=$false
     try { [ImagemTI.RecoveryDatabase]::Validate($snapshot,$wrong) } catch { $rejected=$true }
     Assert-Test $rejected 'snapshot continua criptografado'
-    $before = $script:requests.Count
+    $before = @(Get-ChildItem -LiteralPath $queue -File).Count
     $automatic = [pscustomobject]@{RepositoryRoot=$fixture;Mode='IntuneScheduled'}
-    Assert-Test (-not (Send-RecoveryBackup -Context $automatic -Config $cfg -ComputerName 'NOTE-FICTICIO' -Content $fakeContent)) 'Intune sem chave falha sem prompt'
-    Assert-Test ($script:requests.Count -eq $before) 'sem envio sem chave'
+    Assert-Test (-not (Send-RecoveryBackup -Context $automatic -Config $cfg -ComputerName 'NOTE-FICTICIO' -Content $fakeContent -QueuePath $queue)) 'Intune sem chave falha sem prompt'
+    Assert-Test (@(Get-ChildItem -LiteralPath $queue -File).Count -eq $before) 'sem envio sem chave'
     Assert-Test (@(Get-ChildItem -LiteralPath $fixture -Recurse -File -Filter '*.txt').Count -eq 0) 'sem TXT de rede ou temporario'
     Assert-Test (-not ($script:logs -join ' ').Contains('senha-ficticia')) 'logs sem segredos'
     Write-Host 'TESTES DE RECUPERACAO CONCLUIDOS.'

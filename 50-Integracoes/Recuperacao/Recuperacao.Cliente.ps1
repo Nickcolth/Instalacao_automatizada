@@ -1,25 +1,15 @@
-# Cliente: envia somente envelopes autenticados, nunca abre o banco UNC.
+# Nenhuma senha em texto puro no compartilhamento. Fila criptografada ate importacao.
 function Send-RecoveryBackup {
-    param($Context, $Config, [string]$ComputerName, [string]$Content)
+    param($Context, $Config, [string]$ComputerName, [string]$Content,
+        [string]$QueuePath = '\\fileserver\SDK\Softwares\Instalacao_automatizada\logsenha\pendentes')
 
-    $bytes = $null
-    $plain = $null
-    $master = $null
+    $bytes = $null; $plain = $null; $master = $null; $body = $null
+    $temp = $null; $stream = $null; $outputBytes = $null
     try {
         if ($ComputerName -notmatch '^[A-Za-z0-9][A-Za-z0-9-]{0,62}$') { throw 'Nome invalido.' }
-        $urlProperty = if ($null -ne $Config) { $Config.PSObject.Properties['recoveryWriterUrl'] } else { $null }
-        $uri = $null
-        if ($null -eq $urlProperty -or $urlProperty.Value -isnot [string] -or
-            -not [Uri]::TryCreate($urlProperty.Value, [UriKind]::Absolute, [ref]$uri) -or
-            $uri.Scheme -ne 'https' -or $uri.UserInfo -or $uri.Query -or $uri.Fragment -or
-            $uri.AbsolutePath -cne '/recovery/') {
-            Write-InstallerLog -Context $Context -Message 'BACKUP CRIPTOGRAFADO PENDENTE: recoveryWriterUrl HTTPS nao configurado; nenhum TXT de rede criado.' -Level Warning
-            return $false
-        }
         $property = $Context.PSObject.Properties['RecoveryMasterPassword']
         if ($null -eq $property -or $property.Value -isnot [Security.SecureString]) {
-            # Intune: depende do provedor privado ainda nao definido. Nunca prompt aqui.
-            Write-InstallerLog -Context $Context -Message 'BACKUP CRIPTOGRAFADO PENDENTE: senha mestra indisponivel; no Intune depende do provedor privado. Nenhum TXT de rede criado.' -Level Warning
+            Write-InstallerLog -Context $Context -Message 'BACKUP DE REDE PENDENTE: senha mestra indisponivel. Intune requer provedor privado; nenhum TXT de rede criado.' -Level Warning
             return $false
         }
         $master = $property.Value
@@ -28,37 +18,51 @@ function Send-RecoveryBackup {
             $module = '\\fileserver\SDK\Softwares\Instalacao_automatizada\Znuny\SDK.Crypto.psm1'
         }
         Import-Module $module -Force -ErrorAction Stop
-
-        # Cada evento e um TXT independente, com BOM UTF-8 e terminador como Out-File 5.1.
         $encoding = New-Object System.Text.UTF8Encoding($true)
         $bytes = [byte[]]($encoding.GetPreamble() + $encoding.GetBytes($Content + [Environment]::NewLine))
         if ($bytes.Length -gt 65536) { throw 'Registro excede limite.' }
         $arquivo = '{0}-{1}.txt' -f $ComputerName, ([guid]::NewGuid().ToString('N'))
-        $utc = [DateTime]::UtcNow.ToString('o', [Globalization.CultureInfo]::InvariantCulture)
+        $utc = [DateTime]::UtcNow.ToString('o',[Globalization.CultureInfo]::InvariantCulture)
         $plain = @{arquivo=$arquivo;alterado_utc=$utc;conteudo=[Convert]::ToBase64String($bytes)} | ConvertTo-Json -Compress
         $body = Protect-SDKText -Text $plain -Password $master | ConvertTo-Json -Compress
         $plain = $null
-        [Array]::Clear($bytes,0,$bytes.Length)
-        $bytes = $null
+        [Array]::Clear($bytes,0,$bytes.Length); $bytes = $null
+        $outputBytes = [Text.Encoding]::UTF8.GetBytes($body)
+        $destination = Join-Path $QueuePath ($arquivo + '.enc.json')
 
-        # Duas tentativas reutilizam exatamente o mesmo envelope e ID.
+        # ID e envelope sao mantidos nas tentativas. Cada publicacao e independente.
         for ($attempt=1; $attempt -le 2; $attempt++) {
             try {
-                $response = Invoke-RestMethod -Uri $uri -Method Post -UseDefaultCredentials -MaximumRedirection 0 -TimeoutSec 30 -ContentType 'application/json; charset=utf-8' -Body $body -ErrorAction Stop -Verbose:$false -Debug:$false
-                if ($null -ne $response -and $response.ok -eq $true -and $response.arquivo -ceq $arquivo) {
-                    Write-InstallerLog -Context $Context -Message 'Backup criptografado confirmado pelo gravador central.' -Level Success
-                    return $true
+                $null = [IO.Directory]::CreateDirectory($QueuePath)
+                if ([IO.File]::Exists($destination)) {
+                    if ([IO.File]::ReadAllText($destination) -cne $body) { throw 'Identificador conflitante.' }
+                } else {
+                    $temp = Join-Path $QueuePath ('.' + [guid]::NewGuid().ToString('N') + '.tmp')
+                    $stream = [IO.File]::Open($temp,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+                    $stream.Write($outputBytes,0,$outputBytes.Length)
+                    $stream.Flush($true)
+                    $stream.Dispose(); $stream = $null
+                    [IO.File]::Move($temp,$destination)
+                    $temp = $null
                 }
-            } catch { }
-            if ($attempt -eq 1) { Start-Sleep -Seconds 2 }
+                Write-InstallerLog -Context $Context -Message 'Backup criptografado salvo no compartilhamento; importacao para o banco pendente.' -Level Success
+                return $true
+            } catch {
+                if ($null -ne $stream) { $stream.Dispose(); $stream = $null }
+                if ($temp) { try { [IO.File]::Delete($temp) } catch {} }
+                $temp = $null
+                if ($attempt -eq 1) { Start-Sleep -Seconds 2 }
+            }
         }
-        throw 'Gravacao central nao confirmada.'
+        throw 'Backup de rede nao confirmado.'
     } catch {
-        # Nao propagar HTTP, envelope, configuracao ou conteudo.
-        Write-InstallerLog -Context $Context -Message 'BACKUP CRIPTOGRAFADO PENDENTE: gravador, autenticacao ou senha mestra indisponivel; nenhum TXT de rede foi criado. Backup local e Znuny continuam.' -Level Warning
+        Write-InstallerLog -Context $Context -Message 'BACKUP DE REDE PENDENTE: falha ao proteger ou salvar registro. Nenhum TXT de rede criado. Backup local e Znuny continuam.' -Level Warning
         return $false
     } finally {
+        if ($null -ne $stream) { $stream.Dispose() }
+        if ($temp) { try { [IO.File]::Delete($temp) } catch {} }
         if ($null -ne $bytes) { [Array]::Clear($bytes,0,$bytes.Length) }
+        if ($null -ne $outputBytes) { [Array]::Clear($outputBytes,0,$outputBytes.Length) }
         $Content = $null; $plain = $null; $body = $null; $master = $null; $Config = $null; $property = $null
     }
 }
