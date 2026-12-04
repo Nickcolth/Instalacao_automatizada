@@ -286,6 +286,13 @@ try {
     exit 1
 }
 
+try {
+if ($Mode -eq 'Manual') {
+    . (Join-Path $RepositoryRoot '50-Integracoes\Znuny\Znuny.Api.ps1')
+    Write-InstallerLog -Context $context -Message 'Desbloqueie o SDK Crypto para continuar a preparacao manual.'
+    $null = Get-ZnunyConfig -Context $context
+}
+
 foreach ($app in @(Get-ProfileRequiredAplicativos -Profile $profile)) {
     if (
         Test-AppApplicableToCurrentDevice `
@@ -313,7 +320,6 @@ try {
 }
 
 $profileTasks = @(Get-ProfileTaskList -Profile $profile)
-try {
 foreach ($taskName in $profileTasks) {
     $task = [string]$taskName
     try {

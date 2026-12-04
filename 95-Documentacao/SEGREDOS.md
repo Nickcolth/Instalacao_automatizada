@@ -39,7 +39,8 @@ Os tres arquivos privados ficam juntos em:
         SDK.Crypto.psm1
         Znuny-Producao.config.enc.json
 
-O leitor e invocado no mesmo PowerShell 5.1 e solicita a senha mestra
+O leitor e invocado no mesmo PowerShell 5.1, logo apos as validacoes
+iniciais do executor manual e antes das tarefas, e solicita a senha mestra
 mascarada. Retorna o objeto com Host, UserLogin e Password (strings
 obrigatorias), mantendo os campos opcionais. As tarefas 19, 20 e 21
 compartilham uma unica leitura em memoria, inclusive em caso de falha;
